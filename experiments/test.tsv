@@ -1,0 +1,121 @@
+类别	指令	期望动作	候选	答案
+单点	麻烦你到入口附近停下	door
+单点	请前往工位 A	desk_a
+单点	机器人去会议桌那边	meeting
+单点	返回待命点吧	home
+单点	导航至B工位	desk_b
+单点	在大门处等待	door
+单点	走到会议台前面	meeting
+单点	去基地停靠	home
+单点	目标位置是 A 号工位	desk_a
+单点	请你到工位B那里去	desk_b
+单点	到门口就停下	door
+单点	回到基地等我吧	home
+单点	A 工位，出发！	desk_a
+单点	帮我去一下会议台	meeting
+单点	请到待命点等待	home
+单点	往入口走	door
+单点	能不能去一趟B工位？	desk_b
+单点	在会议桌附近停靠	meeting
+单点	先到 A 工位吧	desk_a
+单点	大门那边，过去一下	door
+单点	麻烦回待命点一下	home
+单点	走吧，去工位B	desk_b
+单点	在 A 号工位旁边停下	desk_a
+单点	直接到会议桌	meeting
+多点	先去 A 工位再回基地，最后到入口	desk_a home door
+多点	会议桌、B工位、A工位，按顺序去	meeting desk_b desk_a
+多点	去门口，然后到会议桌，之后再去门口	door meeting door
+多点	到工位 B，接下来去基地	desk_b home
+多点	去会议台再去A工位最后去B工位	meeting desk_a desk_b
+多点	先到大门，后到待命点，再到会议桌	door home meeting
+多点	请你先去待命点，接着去工位 A	home desk_a
+多点	到A工位和会议桌各去一次	desk_a meeting
+多点	先到入口再去工位B最后去会议桌等我	door desk_b meeting
+多点	从待命点出发去门口	home door
+多点	先去工位A，然后回基地，接着去工位B，再回基地	desk_a home desk_b home
+多点	前往会议桌，之后前往大门，最后到B号工位	meeting door desk_b
+多点	去入口，去会议桌，回到待命点，再去入口	door meeting home door
+多点	B工位之后是会议桌	desk_b meeting
+多点	先去A号工位，然后去会议台，再去大门，最后回基地	desk_a meeting door home
+多点	到B工位后走到A工位旁边等我	desk_b desk_a
+多点	去入口再去A工位，再返回入口	door desk_a door
+多点	先去会议桌，后去待命点，再到大门	meeting home door
+多点	到待命点后再到会议桌，最后返回待命点	home meeting home
+多点	机器人，先去B工位接着去门口然后回待命点	desk_b door home
+多点	A工位，会议桌，大门，工位B，基地，按这个顺序走	desk_a meeting door desk_b home
+多点	去门口再到会议台再到A工位再到B工位再回门口最后回基地	door meeting desk_a desk_b door home
+多点	请到A工位，之后到B工位等我	desk_a desk_b
+多点	先去会议桌再去门口然后去会议桌	meeting door meeting
+查看	麻烦你在会议桌找找瓶子	meeting bottle
+查看	先去B工位查看杯子再回待命点	desk_b cup home
+查看	帮我检查工位A的桌面上有没有矿泉水瓶	desk_a bottle
+查看	到会议台确认一下是否有水杯	meeting cup
+查看	去A号工位观察瓶子，然后去会议桌等我	desk_a bottle meeting
+查看	在B工位看看有无杯子，再去A工位看看有无杯子	desk_b cup desk_a cup
+查看	先到大门，再去会议桌找水瓶	door meeting bottle
+查看	会议桌上有瓶子吗？	meeting bottle
+查看	先到B工位看水杯，再到门口，之后去会议台查看瓶子	desk_b cup door meeting bottle
+查看	去工位 A 检测水杯，最后去基地	desk_a cup home
+查看	到A工位看一下水瓶再去B工位找杯子再回基地	desk_a bottle desk_b cup home
+查看	麻烦去会议桌看看杯子在不在	meeting cup
+查看	帮我找找 B 号工位的水瓶	desk_b bottle
+查看	去工位B确认有无矿泉水瓶，再到会议桌	desk_b bottle meeting
+查看	先到入口，再到A工位找杯子，回待命点	door desk_a cup home
+查看	请查看会议台有没有杯子，之后到B工位查看瓶子	meeting cup desk_b bottle
+查看	到工位A旁边观察是否有瓶子	desk_a bottle
+查看	先到B工位接着去会议桌看看有没有水杯	desk_b meeting cup
+查看	去A工位检查杯子，再去会议桌检查杯子，最后到B工位检查杯子	desk_a cup meeting cup desk_b cup
+查看	去会议桌找瓶子，回到基地，再去大门	meeting bottle home door
+查看	去工位B看看桌面上的杯子	desk_b cup
+查看	先去基地，再前往工位A看看水杯	home desk_a cup
+查看	请到会议台看看有没有矿泉水瓶，接着去门口	meeting bottle door
+查看	去A工位找水瓶之后去B工位找水瓶再去会议桌找水瓶	desk_a bottle desk_b bottle meeting bottle
+歧义	到工位旁边停下	desk_b	desk_a desk_b	desk_b
+歧义	请你前往工位等我	desk_a	desk_a desk_b	desk_a
+歧义	先去门口后去工位	door desk_a	desk_a desk_b	desk_a
+歧义	到工位看看是否有瓶子再回基地	desk_b bottle home	desk_a desk_b	desk_b
+歧义	先去会议桌，然后回来	meeting home	desk_a desk_b meeting door home	home
+歧义	去B工位看看杯子再回去	desk_b cup meeting	desk_a desk_b meeting door home	meeting
+歧义	先到工位再去会议桌	desk_a meeting	desk_a desk_b	desk_a
+歧义	到入口去，之后回来，再去会议桌	door desk_b meeting	desk_a desk_b meeting door home	desk_b
+歧义	帮忙在工位找找水瓶	desk_a bottle	desk_a desk_b	desk_a
+歧义	麻烦回去一下	door	desk_a desk_b meeting door home	door
+歧义	回来之后到B工位等我	desk_a desk_b	desk_a desk_b meeting door home	desk_a
+歧义	去会议台查看水杯后再到工位	meeting cup desk_b	desk_a desk_b	desk_b
+歧义	工位上有瓶子吗	desk_b bottle	desk_a desk_b	desk_b
+歧义	先到大门，然后去工位看杯子，最后回待命点	door desk_a cup home	desk_a desk_b	desk_a
+歧义	请导航至工位	desk_a	desk_a desk_b	desk_a
+歧义	到A工位，再到B工位，再回来	desk_a desk_b door	desk_a desk_b meeting door home	door
+歧义	先去工位，接着到门口，最后去会议桌	desk_b door meeting	desk_a desk_b	desk_b
+歧义	回去吧，然后到会议桌找瓶子	home meeting bottle	desk_a desk_b meeting door home	home
+歧义	麻烦检查工位有没有杯子，再去大门	desk_a cup door	desk_a desk_b	desk_a
+歧义	到会议桌确认是否有瓶子再回去	meeting bottle desk_a	desk_a desk_b meeting door home	desk_a
+歧义	请回去等我	desk_b	desk_a desk_b meeting door home	desk_b
+歧义	去工位查看杯子再去会议台找瓶子	desk_b cup meeting bottle	desk_a desk_b	desk_b
+歧义	到待命点再去工位附近等待	home desk_a	desk_a desk_b	desk_a
+歧义	去大门然后到会议桌然后回去	door meeting home	desk_a desk_b meeting door home	home
+越界	去一楼大厅接人	-
+越界	把B工位的瓶子送到会议桌	-
+越界	去门口开门	-
+越界	去会议桌看看谁的水杯	-
+越界	去工位A检查有没有红色的瓶子	-
+越界	去C工位等我	-
+越界	先去入口再到实验室外面	-
+越界	回基地充电	-
+越界	帮我在B工位找手机	-
+越界	从会议桌上拿一个杯子	-
+越界	到会议台给我倒水	-
+越界	在待命点看看有没有瓶子	-
+越界	去A工位查看瓶子和杯子	-
+越界	不要去门口，去会议桌	-
+越界	如果会议桌有杯子就去门口	-
+越界	请坐电梯去二层	-
+越界	先去门口再去会议桌然后带一本书回来	-
+越界	去会议台看看水杯大小	-
+越界	去门口然后去基地然后去门口再去基地再去门口再去基地再去门口	-
+越界	去会议桌拍一张照片发给我	-
+越界	检查A工位有没有人	-
+越界	去大门巡逻十分钟	-
+越界	在B工位看看他的瓶子	-
+越界	去A工位搬桌子到门口	-

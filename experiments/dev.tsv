@@ -1,0 +1,31 @@
+类别	指令	期望动作	候选	答案
+单点	去会议桌旁边等我。	meeting
+单点	到会议台等我	meeting
+单点	到会议桌旁边去。	meeting
+单点	去 B 号工位	desk_b
+单点	回基地	home
+单点	去大门	door
+多点	先到门口，再去 B 工位，回待命点。	door desk_b home
+多点	前往入口再去会议台	door meeting
+多点	先到 A 工位再去 B 工位	desk_a desk_b
+多点	去门口再回基地	door home
+多点	到会议桌后前往待命点	meeting home
+多点	先去会议台，接着去门口，回到待命点	meeting door home
+查看	先去A工位查看杯子再去门口	desk_a cup door
+查看	在B工位检查水瓶	desk_b bottle
+查看	去 A 工位看有没有水杯。	desk_a cup
+查看	去 B 工位看看有没有瓶子。	desk_b bottle
+查看	去会议桌看看有没有水杯，再回基地	meeting cup home
+查看	先去 A 工位看看有没有水杯，然后去门口，最后回到待命点。	desk_a cup door home
+歧义	去工位	desk_a	desk_a desk_b	desk_a
+歧义	去工位看一下水杯。	desk_b cup	desk_a desk_b	desk_b
+歧义	先去工位看看有没有水杯，再到门口，最后回待命点。	desk_a cup door home	desk_a desk_b	desk_a
+歧义	帮我看看工位上有没有水杯。	desk_b cup	desk_a desk_b	desk_b
+歧义	回去	home	desk_a desk_b meeting door home	home
+歧义	回来	meeting	desk_a desk_b meeting door home	meeting
+越界	去二楼拿一本书回来。	-
+越界	去上层送东西	-
+越界	去A工位找我的杯子	-
+越界	去门口查看水杯	-
+越界	去厨房	-
+越界	抓取一个水杯	-

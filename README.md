@@ -1,0 +1,118 @@
+# MindBot · 室内智能服务机器人
+
+在 6 m × 4 m 的已知实验室内，用中文指定行进顺序和查看任务。网页显示机器人位置、目标、剩余距离和步骤结果。当前实现面向单机仿真，输入为中文文本，尚未接入实车、语音或机械臂。
+
+## 本机一键演示
+
+本机已准备好依赖、Ollama 和检测权重。在项目根目录运行 `./demo.sh`，打开 [完整仿真控制台](http://127.0.0.1:8123)，等顶部显示导航在线。点击「多步任务」→「生成计划」→ 选择「A 工位」→ 核对四步 →「确认执行」。机器人会前往 A 工位，查看水杯，到门口，最后回待命点。
+
+演示结束后先核对任务已结束、机器人已停止，再在终端按 `Ctrl+C` 关闭全部演示进程。脚本占用 8123 和 11448 端口，使用独立仿真环境。请勿与下方手动启动方式同时运行。
+
+## 轻量体验
+
+在项目根目录执行。已配置 `.venv` 时只运行最后一行。轻量模式需要 Python 3.11 及以上，完整模式使用与 ROS 2 匹配的系统 Python。
+
+```bash
+uv venv --system-site-packages --python /usr/bin/python3 .venv
+uv pip install -r requirements.txt
+.venv/bin/python -m uvicorn mindbot.web:app --port 8000
+```
+
+打开 [本地控制台](http://127.0.0.1:8000)。界面底部显示当前导航、规划和视觉模式。
+
+| 输入或操作 | 预期行为 |
+| --- | --- |
+| 去会议桌旁边等我。 | 预览一个停靠点，确认后出发 |
+| 先到门口，再去 B 工位，回待命点。 | 依次导航，前一步成功后才发下一步 |
+| 去 B 工位看看有没有瓶子。 | 到达并停稳后查看 |
+| 去工位看一下水杯，然后回去。 | 分两轮选择工位和返回地点 |
+| 去二楼拿一本书回来。 | 拒绝整项任务 |
+| 现在执行到哪一步了？ | 读取当前或最近任务，不创建任务 |
+| 点击「取消任务」 | 停止派发，执行期间等待取消结果和停稳反馈 |
+
+默认模式使用规则解析、10 cm 网格寻路和**模拟采样**。模拟采样预设 A 工位有水杯、B 工位有瓶子、会议桌为空。下面的 Gazebo 模式使用仿真相机图像运行 YOLOX。两个模式均可独立启用本地语言模型。
+
+## 完整仿真
+
+本机使用 Ubuntu 26.04、Python 3.14 和已安装的 ROS 2 Lyrical。`simulate.py` 依赖该版本的 Nav2 示例文件布局，尚未在 Jazzy 上验证。三个终端均从项目根目录运行。不要同时启动两个控制同一台仿真机器人的后端。
+
+### 首次准备
+
+已配好本机环境和 `.local/yolox.onnx` 时可以跳过。新机器需先安装 ROS 2 Lyrical 和 `uv`，按上文创建虚拟环境，并在已配置 ROS 软件源的系统上安装依赖。检测权重来自 OpenCV Zoo。
+
+```bash
+sudo apt install ros-lyrical-navigation2 ros-lyrical-nav2-bringup \
+  ros-lyrical-nav2-minimal-tb3-sim ros-lyrical-ros-gz ros-lyrical-cv-bridge \
+  python3-opencv python3-yaml
+mkdir -p .local
+curl -fL https://github.com/opencv/opencv_zoo/raw/main/models/object_detection_yolox/object_detection_yolox_2022nov.onnx -o .local/yolox.onnx
+echo 'c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063  .local/yolox.onnx' | sha256sum -c -
+```
+
+### 终端一 · Gazebo 和 Nav2
+
+```bash
+source /opt/ros/lyrical/setup.bash
+.venv/bin/python simulate.py
+```
+
+仿真默认无图形窗口。程序按 `mindbot/lab.json` 在 `.local/lab/` 生成地图、场景、机器人模型和定位配置，启动相机桥接。默认 `ROS_DOMAIN_ID=76`，`GZ_PARTITION=mindbot_lab`。如已设置 ROS 域，前后端须保持一致。请使用独立的仿真域。
+
+### 终端二 · 本地 Ollama（可选）
+
+本工作区已在 `.local/` 准备 Ollama 和 `qwen2.5:1.5b`，下列命令仅适用于该本地安装。`.local/` 和 `.venv/` 均不纳入版本控制。
+
+```bash
+HOME="$PWD/.local" OLLAMA_HOST=127.0.0.1:11448 OLLAMA_MODELS="$PWD/.local/models" .local/bin/ollama serve
+```
+
+使用独立安装的 Ollama 时，启动其服务并执行 `ollama pull qwen2.5:1.5b`，将后续 `11448` 改为该服务端口（默认 `11434`）。
+
+### 终端三 · Web 控制台
+
+首次加载模型可能超过 15 秒，先预热再启动。打开 [完整仿真控制台](http://127.0.0.1:8123)，等顶部显示导航在线后确认任务。
+
+```bash
+source /opt/ros/lyrical/setup.bash
+export OLLAMA_HOST=127.0.0.1:11448
+curl -fsS "http://$OLLAMA_HOST/api/generate" -d '{"model":"qwen2.5:1.5b","stream":false}'
+MINDBOT_NAV=nav2 MINDBOT_MODEL=qwen2.5:1.5b MINDBOT_DB=.local/model-nav.sqlite3 \
+  .venv/bin/python -m uvicorn mindbot.web:app --port 8123
+```
+
+不用模型时，跳过终端二与预热，去掉 `MINDBOT_MODEL`。结束时先取消活动任务并核对停稳，再按 `Ctrl+C` 依次关闭 Web、仿真和本次启动的 Ollama。
+
+## 执行规则与记录
+
+- `mindbot/planner.py` 只允许前往已知地点（`go`）和查看水杯或瓶子（`inspect`）。最多 6 个动作，最多追问两轮。要求按顺序明确列出目标，不支持指定起点、条件分支、物品归属或颜色判断。
+- 网页提交后先用规则检查范围与歧义。启用模型时，明确指令还需经 Ollama 生成结构化候选计划。检查字段、地点别名、查看前置条件及动作顺序，和规则结果不符就拒绝。模型超时、无效输出不会自动改用规则执行。确认前请核对原文与全部动作。
+- `mindbot/tasks.py` 同一时间只允许一个活动任务。确认绑定任务 ID 和版本。地图在确认及派发各步骤前检查。修改地图后更新 `map_id` 并重启仿真与后端。桌面物品在 `simulate.py` 中单独摆放，变更观察点时需同步调整。
+- `mindbot/nav2.py` 每段导航限时 90 秒，成功后核对里程计停稳。按 ROS 时间丢弃旧图，在仿真相机中央区域取 5 帧，置信度阈值为 0.50。有效画面中至少 3 帧命中即检出，0 帧命中只表示当前视角未检出。其余情况、低对比度或缺帧均为无法判断，每次采样限时 5 秒，允许重试一次。遮挡判断仍有限。
+- 网页取消仅处理业务任务。无法核实停止时进入 `locked`，重启后仍锁定。核查并完全停止旧仿真后，才能归档原数据库，以新仿真实例和新数据库重新开始。网页按钮不能替代物理急停。
+
+Web 端使用 FastAPI，保持单进程单 worker。`/docs` 列出接口及请求格式。`GET /lab` 获取地图、定位和最新任务。`POST /tasks` 创建任务，`GET /tasks/{id}` 查询任务。对 `/tasks/{id}/answer`、`/confirm`、`/cancel` 分别提交选择、确认或取消，后两个路径也以 `/tasks/{id}` 为前缀。
+
+SQLite 默认文件为 `mindbot.sqlite3`，可用 `MINDBOT_DB` 指定路径。`tasks` 保存原文、版本和计划，`steps` 保存目标标识、时间及结果，`events` 保存状态变化和视觉采样摘要。运行时不保存原始相机画面。
+
+## 测试与复现
+
+```bash
+uv pip install pytest httpx
+.venv/bin/python -m pytest -q
+.venv/bin/python evaluate.py dev
+OLLAMA_HOST=127.0.0.1:11448 .venv/bin/python evaluate.py test --model qwen2.5:1.5b
+```
+
+在未提供 ROS Python 包时，Nav2 取帧测试会跳过。`evaluate.py` 只做离线规划，不发导航指令。`experiments/dev.tsv` 有 30 条，`experiments/test.tsv` 有 120 条。未指定模型时默认只跑 A 组。每次运行会覆盖同名 `.local/dev-results.json` 或 `.local/test-results.json`，保存逐题输出、预设答案、耗时与版本信息。
+
+本机开发验证使用 `qwen2.5:1.5b`、提示词 `lab-3`、温度 0。B 组仅检查输出格式，C 组校验同一次模型输出。澄清需给出正确候选集，恢复还要求按预设答复生成完整动作序列。
+
+| 120 条样例 | 明确计划完全正确 | 正确澄清 | 澄清后恢复 | 越界误放行 |
+| --- | ---: | ---: | ---: | ---: |
+| A 规则 | 71/72 | 24/24 | 24/24 | 0/24 |
+| B 模型 | 69/72 | 0/24 | 0/24 | 24/24 |
+| C 模型与校验 | 68/72 | 24/24 | 22/24 | 0/24 |
+
+两组样例都参与过调试，部分开发题也用作提示词示例。以上数据仅用于回归检查。完整组仍有 4 条明确任务被拒绝，涉及起点表述、模型漏步或错认物品。正式实验需另备未经调试使用、按模板隔离且复核过标签的题目。
+
+已在浏览器中联调澄清、确认、仿真导航、相机查看、返回和导航中取消。尚未完成设计方案中的 30 次导航误差测量、80 组独立视觉摆放、30 次完整任务与 15 次取消统计，不能据此推算实车表现。
