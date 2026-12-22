@@ -33,9 +33,10 @@ function drawMap(map) {
   }
 }
 
-function renderPlan(task) {
+function renderPlan(task, demo) {
   const status = task?.status
-  $('status').textContent = labels[status] || '待命中'
+  $('status').textContent = demo && status === 'succeeded' ? '模拟完成' : labels[status] || '待命中'
+  $('confirm').textContent = demo ? '确认模拟执行' : '确认执行'
   $('status').classList.toggle('bad', ['failed','rejected','locked'].includes(status))
   $('revision').textContent = task ? `#${task.id} · 版本 ${task.revision}　${task.text}` : ''
   $('message').textContent = task?.message || '输入指令后，先在这里核对计划。确认执行前，机器人会保持待命。'
@@ -67,11 +68,13 @@ function renderPlan(task) {
 
 function render({map, task, pose, distance, ready, nav, model, vision}) {
   if (mapId !== map.map_id) drawMap(map)
+  const demo = nav === '轻量仿真'
+  $('demoNotice').hidden = !demo
   $('connection').textContent = ready ? `${nav}在线` : '等待定位与导航'
   $('connection').classList.toggle('ok',ready)
   $('modes').textContent = `导航 ${nav}　｜　规划 ${model}　｜　视觉 ${vision}`
   if (task?.id !== lastTask?.id) path = []
-  if (lastTask === undefined || JSON.stringify(lastTask) !== JSON.stringify(task)) renderPlan(task)
+  if (lastTask === undefined || JSON.stringify(lastTask) !== JSON.stringify(task)) renderPlan(task, demo)
   lastTask = task
   $('confirm').disabled = !ready
   const current = task?.steps.find(s => s.status === 'running')
