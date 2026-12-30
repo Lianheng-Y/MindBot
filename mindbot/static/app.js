@@ -14,22 +14,30 @@ function svg(parent, tag, attrs, text = '') {
 
 function drawMap(map) {
   mapId = map.map_id
-  $('mapName').textContent = `${map.width} × ${map.height} m · ${mapId}`
+  $('mapName').textContent = `${mapId}  ·  ${map.width} × ${map.height} m`
   $('furniture').replaceChildren()
   $('stations').replaceChildren()
   for (const [x,y,w,h] of map.blocks) {
     const group = svg($('furniture'), 'g', {transform:`translate(${100*x} ${-100*y})`})
-    svg(group, 'rect', {x:-50*w,y:-50*h,width:100*w,height:100*h,rx:7,
-      fill:y < 0 ? 'url(#hatch)' : '#dbe7f1', stroke:'#a6b9ca'})
+    const block = {x:-50*w,y:-50*h,width:100*w,height:100*h,rx:7}
+    svg(group, 'rect', {...block, y:block.y+5, fill:y < 0 ? '#93a6bf' : '#c69565'})
+    svg(group, 'rect', {...block, fill:y < 0 ? 'url(#hatch)' : 'url(#wood)', stroke:y < 0 ? '#9cafc6' : '#dab17e'})
     if (y < 0) svg(group, 'text', {y:6}, '固定障碍物')
-    else if (x < 2) svg(group, 'use', {href:'#screen'})
-    else for (const dx of [-39,0,39]) svg(group,'rect',{x:dx-13,y:-10,width:26,height:20,rx:3,fill:'#fff'})
+    else if (x < 2) {
+      svg(group, 'use', {href:'#screen'})
+      svg(group, 'use', {href:'#plant', x:x < 0 ? -54 : 54, y:-5})
+    } else {
+      svg(group, 'use', {href:'#plant'})
+      svg(group, 'use', {href:'#papers', transform:'translate(-42 0) rotate(-9)'})
+      svg(group, 'use', {href:'#papers', transform:'translate(42 0) rotate(9)'})
+    }
   }
   for (const [key,p] of Object.entries(map.places)) {
     names[key] = p.aliases[0]
     const group = svg($('stations'), 'g', {id:`point-${key}`,transform:`translate(${100*p.x} ${-100*p.y})`})
-    svg(group,'circle',{r:9})
-    svg(group,'text',{y:p.view ? 49 : -40},names[key])
+    svg(group,'circle',{r:10})
+    svg(group,'circle',{r:4})
+    svg(group,'text',{y:p.view ? 46 : -46},names[key])
   }
 }
 
@@ -37,13 +45,15 @@ function renderPlan(task, demo) {
   const status = task?.status
   $('status').textContent = demo && status === 'succeeded' ? '模拟完成' : labels[status] || '待命中'
   $('confirm').textContent = demo ? '确认模拟执行' : '确认执行'
-  $('status').classList.toggle('bad', ['failed','rejected','locked'].includes(status))
+  $('status').dataset.state = status || 'idle'
+  $('idle').hidden = !!task
   $('revision').textContent = task ? `#${task.id} · 版本 ${task.revision}　${task.text}` : ''
-  $('message').textContent = task?.message || '输入指令后，先在这里核对计划。确认执行前，机器人会保持待命。'
+  $('message').textContent = task?.message || ''
   $('choices').replaceChildren()
   $('steps').replaceChildren()
   $('confirm').hidden = status !== 'pending'
   $('cancel').disabled = !['planning','clarifying','pending','running'].includes(status)
+  $('actions').hidden = $('cancel').disabled && status !== 'cancelling'
   if (!task) return
   const url = `/tasks/${task.id}/`
   const revision = task.revision
@@ -89,7 +99,8 @@ function render({map, task, pose, distance, ready, nav, model, vision}) {
     const near = Object.values(map.places).find(p => Math.hypot(p.x-x,p.y-y)<.2)
     $('position').textContent = near?.aliases[0] || `${x.toFixed(1)}, ${y.toFixed(1)} m`
     const point = `${Math.round(x*100)},${Math.round(-y*100)}`
-    $('marker').setAttribute('transform',`translate(${point}) rotate(${-yaw*180/Math.PI})`)
+    $('marker').setAttribute('transform',`translate(${point})`)
+    $('heading').setAttribute('transform',`rotate(${-yaw*180/Math.PI})`)
     if ((task?.status === 'running' || task?.status === 'cancelling') && path.at(-1) !== point) path.push(point)
   }
   $('trail').setAttribute('points',path.join(' '))
@@ -127,6 +138,23 @@ async function post(url, body) {
   } finally {
     busy = false
     refresh()
+  }
+}
+
+const clock = new Intl.DateTimeFormat('zh-CN', {timeStyle:'medium', hour12:false})
+function updateClock() { $('time').textContent = clock.format(new Date()) }
+updateClock()
+setInterval(updateClock, 1000)
+
+if (document.fullscreenEnabled) {
+  const expand = $('expand')
+  expand.hidden = false
+  expand.onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('mapPanel').requestFullscreen()
+  document.onfullscreenchange = () => {
+    const full = !!document.fullscreenElement
+    expand.title = full ? '退出全屏' : '全屏查看地图'
+    expand.setAttribute('aria-label', expand.title)
+    expand.querySelector('use').setAttribute('href', full ? '#shrinkIcon' : '#expandIcon')
   }
 }
 
