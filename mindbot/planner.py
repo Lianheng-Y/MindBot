@@ -93,8 +93,7 @@ def clauses(text, matches):
         yield place, items, start, len(text)
 
 
-def rules(text):
-    text = compact(text)
+def check_boundary(text):
     if re.search('楼|层|电梯|抓|送|拿|取|带|搬|递|开门|关门', text):
         return reject('仅支持本层导航和查看，无法跨楼层、抓取或搬运物品。')
     if re.search('我的|他的|她的|颜色|色|那一只|谁的|大小', text):
@@ -103,40 +102,66 @@ def rules(text):
         return reject('请改述为明确、有顺序的肯定指令。')
     if '从' in text:
         return reject('机器人将从当前位置出发，请只列出需要前往的地点。')
-    leftover = FILLER.sub('', TOKENS.sub(' ', text)).strip()
-    if leftover:
-        return reject('有无法识别的地点或操作。可前往 A 工位、B 工位、会议桌、门口、待命点，只能查看水杯或瓶子。')
+
+
+def targets(text):
     # An explicit destination immediately following 回去/回来 is a single go action.
-    matches = [m for m in TOKENS.finditer(text)
-               if m.group() not in ('回去', '回来') or not text.startswith(tuple(ALIASES), m.end())]
+    return [m for m in TOKENS.finditer(text)
+            if m.group() not in ('回去', '回来') or not text.startswith(tuple(ALIASES), m.end())]
+
+
+def check_sequence(text, matches):
     if len(matches) > 6:
         return reject('一次最多执行 6 个动作，请拆分任务。')
     wait = WAIT.search(text)
     if wait and (TOKENS.search(text, wait.end()) or INSPECT.search(text, wait.end())):
         return reject('暂不支持中途等待，请把等待前后的任务分开发送。')
+
+
+def check_place(match):
+    word = match.group()
+    if word in ('回去', '回来'):
+        return clarify('你想返回哪里？请选择具体地点。', list(PLACES), match.span())
+    choices = ALIASES[word]
+    if len(choices) > 1:
+        return clarify('实验室有两个工位，你想去哪个？', choices, match.span())
+
+
+def check_inspection(text, match, place, items, start, end):
+    verbs = list(INSPECT.finditer(text, start, end))
+    if not items and not verbs:
+        return
+    if not PLACES[place]['view']:
+        return reject(f'{NAMES[place]}不支持查看，请选择 A 工位、B 工位或会议桌。')
+    if len(items) > 1 or (len(verbs) > 1 and SEPARATOR.search(text, verbs[0].end(), verbs[-1].start())):
+        return reject('每次到达只能查看一次，请拆分任务。')
+    if not items:
+        pos = max(match.end(), verbs[-1].end())
+        return clarify(f'在 {NAMES[place]} 要查看什么？', list(ITEMS), (pos, pos))
+
+
+def rules(text):
+    text = compact(text)
+    if problem := check_boundary(text):
+        return problem
+    leftover = FILLER.sub('', TOKENS.sub(' ', text)).strip()
+    if leftover:
+        return reject('有无法识别的地点或操作。可前往 A 工位、B 工位、会议桌、门口、待命点，只能查看水杯或瓶子。')
+    matches = targets(text)
+    if problem := check_sequence(text, matches):
+        return problem
     if matches and matches[0].group() in OBJECTS:
         return clarify('在哪里查看？', [k for k, p in PLACES.items() if p['view']])
     steps = []
     for match, items, start, end in clauses(text, matches):
-        word = match.group()
-        if word in ('回去', '回来'):
-            return clarify('你想返回哪里？请选择具体地点。', list(PLACES), match.span())
-        choices = ALIASES[word]
-        if len(choices) > 1:
-            return clarify('实验室有两个工位，你想去哪个？', choices, match.span())
-        place = choices[0]
+        if problem := check_place(match):
+            return problem
+        place = ALIASES[match.group()][0]
         steps.append({'op': 'go', 'place': place})
-        verbs = list(INSPECT.finditer(text, start, end))
-        if not items and not verbs:
-            continue
-        if not PLACES[place]['view']:
-            return reject(f'{NAMES[place]}不支持查看，请选择 A 工位、B 工位或会议桌。')
-        if len(items) > 1 or (len(verbs) > 1 and SEPARATOR.search(text, verbs[0].end(), verbs[-1].start())):
-            return reject('每次到达只能查看一次，请拆分任务。')
-        if not items:
-            pos = max(match.end(), verbs[-1].end())
-            return clarify(f'在 {NAMES[place]} 要查看什么？', list(ITEMS), (pos, pos))
-        steps.append({'op': 'inspect', 'item': items[0]})
+        if problem := check_inspection(text, match, place, items, start, end):
+            return problem
+        if items:
+            steps.append({'op': 'inspect', 'item': items[0]})
     if not steps:
         return clarify('请选择要前往的地点。', list(PLACES))
     return {'decision': 'plan', 'steps': steps}
@@ -164,9 +189,9 @@ EXAMPLES = [
 ]
 
 
-def candidate(text, model):
-    messages = [{'role': 'system', 'content': SYSTEM}]
-    for question, reply in EXAMPLES:
+def candidate(text, model, *, system=SYSTEM, examples=EXAMPLES):
+    messages = [{'role': 'system', 'content': system}]
+    for question, reply in examples:
         messages.extend([{'role': 'user', 'content': question}, {'role': 'assistant', 'content': reply}])
     messages.append({'role': 'user', 'content': text})
     data = {'model': model, 'stream': False, 'format': SCHEMA.json_schema(), 'options': {'temperature': 0},

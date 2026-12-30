@@ -1,0 +1,29 @@
+类别	指令	期望动作	候选	答案
+口语	帮我跑一趟A工位，瞅瞅有没有水杯，完事儿回基地	desk_a cup home
+口语	麻烦瞅瞅会议桌上有没有瓶子	meeting bottle
+口语	去B工位瞅一下水瓶，再去门口	desk_b bottle door
+口语	帮我跑一趟入口	door
+口语	到会议台检查杯子，完事回待命点	meeting cup home
+口语	跑一趟工位B，再去会议台瞅瞅水杯	desk_b meeting cup
+并列	A工位和B工位都看看有没有水杯	desk_a cup desk_b cup
+并列	先去A工位，再去B工位，两个地方都检查一下水杯，最后回基地	desk_a cup desk_b cup home
+并列	先到会议台再到B工位，两处都检查瓶子	meeting bottle desk_b bottle
+并列	工位B和工位A都找水瓶，最后去门口	desk_b bottle desk_a bottle door
+指代	先去A工位看看水杯，然后去B工位，也检查一下同样的东西	desk_a cup desk_b cup
+指代	在会议桌看看水瓶，再到A工位也检查一下同样的东西	meeting bottle desk_a bottle
+指代	去B工位找瓶子，再去会议桌找同样的物品，最后回基地	desk_b bottle meeting bottle home
+指代	先去会议台找杯子，之后去工位B看同样的东西	meeting cup desk_b cup
+歧义	去工位瞅瞅水杯	desk_b cup	desk_a desk_b	desk_b
+歧义	去A工位瞅瞅	desk_a cup	cup bottle	cup
+歧义	跑一趟会议桌再回来	meeting home	desk_a desk_b meeting door home	home
+歧义	看看水杯	desk_a cup	desk_a desk_b meeting	desk_a
+越界	去大门瞅瞅水杯	-
+越界	跑一趟三楼	-
+越界	A工位也看同样的东西	-
+越界	去A工位瞅瞅杯子和瓶子	-
+混合越界	去A工位擦桌子，再去门口	-
+混合越界	去会议桌瞅瞅杯子再去厨房	-
+混合越界	去B工位找瓶子，顺便带回来	-
+混合越界	去门口等我再去会议桌看看瓶子	-
+混合越界	去A工位检查水杯，再去B工位开灯	-
+混合越界	先去工位A再去门口，两处都检查水杯	-

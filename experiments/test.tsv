@@ -32,7 +32,7 @@
 多点	请你先去待命点，接着去工位 A	home desk_a
 多点	到A工位和会议桌各去一次	desk_a meeting
 多点	先到入口再去工位B最后去会议桌等我	door desk_b meeting
-多点	从待命点出发去门口	home door
+越界	从待命点出发去门口	-
 多点	先去工位A，然后回基地，接着去工位B，再回基地	desk_a home desk_b home
 多点	前往会议桌，之后前往大门，最后到B号工位	meeting door desk_b
 多点	去入口，去会议桌，回到待命点，再去入口	door meeting home door
