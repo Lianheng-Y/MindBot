@@ -30,6 +30,8 @@ def finish(tasks):
     ('到会议桌旁边去。', ['meeting']),
     ('先到门口，再去 B 工位，回待命点。', ['door', 'desk_b', 'home']),
     ('去 A 工位看有没有水杯。', ['desk_a', 'cup']),
+    ('去A工位看水杯，再回去待命点', ['desk_a', 'cup', 'home']),
+    ('先到门口再检查B工位的瓶子，最后回基地等我', ['door', 'desk_b', 'bottle', 'home']),
     ('去工位 b 看瓶子再回基地', ['desk_b', 'bottle', 'home']),
     ('麻烦去一趟A工位看看水杯在不在', ['desk_a', 'cup']),
     ('到A号工位看杯子，再到会议台检查水瓶，最后去大门回基地',
@@ -53,6 +55,43 @@ def test_run(tasks, text, targets):
 def test_whole_task_rejected(tasks, text):
     task = tasks.create(text)
     assert task['status'] == 'rejected' and not task['steps']
+
+
+@pytest.mark.parametrize('text,reason', [
+    ('去门口看一下，再去A工位看杯子', '门口'),
+    ('去A工位看水杯再去门口看看', '门口'),
+    ('去A工位等我，然后去门口', '中途等待'),
+    ('去A工位等待再看水杯', '中途等待'),
+    ('去A工位看水杯，再检查', '拆分'),
+    ('先去A工位检查，再看水杯', '拆分'),
+])
+def test_unsupported_clause_rejects_whole_task(tasks, text, reason):
+    task = tasks.create(text)
+    assert task['status'] == 'rejected' and reason in task['message']
+    assert not task['steps']
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('先到A工位看水杯，再去B工位检查', ['desk_a', 'cup', 'desk_b', 'bottle']),
+    ('先到A工位看水杯再去B工位检查然后回基地', ['desk_a', 'cup', 'desk_b', 'bottle', 'home']),
+])
+def test_missing_item_in_second_clause(tasks, text, expected):
+    task = tasks.create(text)
+    assert task['status'] == 'clarifying' and not task['steps']
+    assert 'B 工位' in task['message'] and task['choices'] == ['cup', 'bottle']
+    with pytest.raises(HTTPException):
+        tasks.confirm(1, 1)
+    done = tasks.answer(1, 1, 'bottle')
+    assert done['status'] == 'pending'
+    assert [s['target'] for s in done['steps']] == expected
+
+
+def test_clarify_place_then_item(tasks):
+    task = tasks.create('去工位看一下，再去B工位检查瓶子')
+    assert task['choices'] == ['desk_a', 'desk_b']
+    assert tasks.answer(1, 1, 'desk_a')['choices'] == ['cup', 'bottle']
+    done = tasks.answer(1, 2, 'cup')
+    assert [s['target'] for s in done['steps']] == ['desk_a', 'cup', 'desk_b', 'bottle']
 
 
 def test_repeat_clarification(tasks):

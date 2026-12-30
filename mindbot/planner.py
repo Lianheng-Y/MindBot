@@ -54,6 +54,10 @@ for key, place in PLACES.items():
         ALIASES.setdefault(compact(alias), []).append(key)
 OBJECTS = {'杯子': 'cup', '水杯': 'cup', '杯': 'cup', '瓶子': 'bottle', '水瓶': 'bottle', '矿泉水瓶': 'bottle'}
 TOKENS = re.compile('|'.join(sorted([*ALIASES, *OBJECTS, '回去', '回来'], key=len, reverse=True)))
+INSPECT = re.compile(r'(?:查看|看|检查|观察|检测|寻找|找|确认|有无|有没有|是否有)(?:一下子?)?')
+WAIT = re.compile('等我|等待')
+SEPARATOR = re.compile(r'(?:[，。；,;]|再|然后|之后|接着|接下来|最后)')
+PREFIX = re.compile(SEPARATOR.pattern + r'(?:请|帮我|去)*(?:' + INSPECT.pattern + r')+$')
 FILLER = re.compile(r'麻烦|能不能|能否|可不可以|一趟|直接|目标位置是|按(这个)?顺序|依次|各去一次|'
                     r'机器人|帮忙|请问|前往|到达|返回|然后|之后是?|最后|接着|接下来|'
                     r'前面|附近|那边|桌面|停靠|等我|等待|就?停下|一下子?|检查|查看|寻找|找|检测|确认|观察|'
@@ -65,9 +69,28 @@ def reject(message):
     return {'decision': 'reject', 'message': message}
 
 
-def clarify(message, choices, match=None):
+def clarify(message, choices, span=(0, 0)):
     return {'decision': 'clarify', 'message': message, 'choices': choices,
-            'span': list(match.span()) if match else [0, 0]}
+            'span': list(span)}
+
+
+def clauses(text, matches):
+    # “门口看一下，再去A工位” and “门口，再检查A工位” bind the verb to different places.
+    start = 0
+    place = None
+    items = []
+    for i, match in enumerate(matches):
+        if match.group() in OBJECTS:
+            items.append(OBJECTS[match.group()])
+            continue
+        if place:
+            prefix = PREFIX.search(text, matches[i-1].end(), match.start())
+            end = prefix.start() if prefix else match.start()
+            yield place, items, start, end
+            start, items = end, []
+        place = match
+    if place:
+        yield place, items, start, len(text)
 
 
 def rules(text):
@@ -80,32 +103,42 @@ def rules(text):
         return reject('请改述为明确、有顺序的肯定指令。')
     if '从' in text:
         return reject('机器人将从当前位置出发，请只列出需要前往的地点。')
-    matches = list(TOKENS.finditer(text))
     leftover = FILLER.sub('', TOKENS.sub(' ', text)).strip()
     if leftover:
         return reject('有无法识别的地点或操作。可前往 A 工位、B 工位、会议桌、门口、待命点，只能查看水杯或瓶子。')
+    # An explicit destination immediately following 回去/回来 is a single go action.
+    matches = [m for m in TOKENS.finditer(text)
+               if m.group() not in ('回去', '回来') or not text.startswith(tuple(ALIASES), m.end())]
     if len(matches) > 6:
         return reject('一次最多执行 6 个动作，请拆分任务。')
+    wait = WAIT.search(text)
+    if wait and (TOKENS.search(text, wait.end()) or INSPECT.search(text, wait.end())):
+        return reject('暂不支持中途等待，请把等待前后的任务分开发送。')
+    if matches and matches[0].group() in OBJECTS:
+        return clarify('在哪里查看？', [k for k, p in PLACES.items() if p['view']])
     steps = []
-    for match in matches:
+    for match, items, start, end in clauses(text, matches):
         word = match.group()
         if word in ('回去', '回来'):
-            return clarify('你想返回哪里？请选择具体地点。', list(PLACES), match)
-        if word in ALIASES:
-            choices = ALIASES[word]
-            if len(choices) > 1:
-                return clarify('实验室有两个工位，你想去哪个？', choices, match)
-            steps.append({'op': 'go', 'place': choices[0]})
-        else:
-            if not steps:
-                return clarify('在哪里查看？', [k for k, p in PLACES.items() if p['view']])
-            if steps[-1]['op'] != 'go' or not PLACES[steps[-1]['place']]['view']:
-                return reject('每次查看前需要先到达 A 工位、B 工位或会议桌。')
-            steps.append({'op': 'inspect', 'item': OBJECTS[word]})
+            return clarify('你想返回哪里？请选择具体地点。', list(PLACES), match.span())
+        choices = ALIASES[word]
+        if len(choices) > 1:
+            return clarify('实验室有两个工位，你想去哪个？', choices, match.span())
+        place = choices[0]
+        steps.append({'op': 'go', 'place': place})
+        verbs = list(INSPECT.finditer(text, start, end))
+        if not items and not verbs:
+            continue
+        if not PLACES[place]['view']:
+            return reject(f'{NAMES[place]}不支持查看，请选择 A 工位、B 工位或会议桌。')
+        if len(items) > 1 or (len(verbs) > 1 and SEPARATOR.search(text, verbs[0].end(), verbs[-1].start())):
+            return reject('每次到达只能查看一次，请拆分任务。')
+        if not items:
+            pos = max(match.end(), verbs[-1].end())
+            return clarify(f'在 {NAMES[place]} 要查看什么？', list(ITEMS), (pos, pos))
+        steps.append({'op': 'inspect', 'item': items[0]})
     if not steps:
         return clarify('请选择要前往的地点。', list(PLACES))
-    if re.search('看|检查|观察|检测|找|有无|有没有', text) and not any(s['op'] == 'inspect' for s in steps):
-        return reject('请指定要查看的类别，水杯或瓶子。')
     return {'decision': 'plan', 'steps': steps}
 
 
