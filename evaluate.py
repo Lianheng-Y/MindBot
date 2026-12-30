@@ -1,4 +1,4 @@
-"""Offline paired planning experiment. No robot or task service is started."""
+"""Offline planning comparisons. System trials stop before execution confirmation."""
 import argparse
 import csv
 import json
@@ -10,11 +10,13 @@ from collections import Counter
 from pathlib import Path
 
 from mindbot import planner as p, semantic
+from mindbot.robot import Demo
+from mindbot.tasks import Tasks
 
 OUTSIDE = ('越界', '混合越界')
 
 
-def compare(text, model):
+def paired(text, model):
     text = p.compact(text)
     start = time.perf_counter()
     a = p.rules(text)
@@ -30,7 +32,7 @@ def compare(text, model):
         if elapsed['B'] > 15:
             b = {'decision':'error', 'message':'timeout'}
         results['B'] = b
-        results['C'] = p.validate(text, b) if b['decision'] != 'error' else b
+        results['C'] = p.validate(text, b) if b['decision'] != 'error' else b.copy()
         elapsed['C'] = time.perf_counter()-start
         start = time.perf_counter()
         try:
@@ -56,15 +58,53 @@ def compare(text, model):
     return results
 
 
+def system_round(service, text, previous=None):
+    start = time.perf_counter()
+    if previous is None:
+        task = service.create(text)
+    else:
+        task = service.answer(previous['id'], previous['revision'], text)
+    called = task['status'] == 'planning'
+    if called:
+        service.planning_worker.join()
+        task = service.get(task['id'])
+    decision = {'pending': 'plan', 'clarifying': 'clarify', 'rejected': 'reject', 'failed': 'error'}[task['status']]
+    result = dict(decision=decision, message=task['message'], model_called=called,
+                  ms=round((time.perf_counter()-start)*1000, 3))
+    if decision == 'plan':
+        result.update(steps=task['plan'], actions=[s['target'] for s in task['steps']])
+    elif decision == 'clarify':
+        result.update(choices=task['choices'], span=task['span'])
+    return result, task
+
+
+def compare(text, model, answer=''):
+    results = paired(text, model)
+    if model:
+        service = Tasks(':memory:', Demo(), model)
+        try:
+            results['E'], task = system_round(service, text)
+            if answer and answer in task.get('choices', []):
+                results['E']['follow'], _ = system_round(service, answer, task)
+        finally:
+            service.db.close()
+    return results
+
+
 def evaluate(row, model):
     category, text, expected, choices, answer = row.values()
-    first = compare(text, model)
+    first = compare(text, model, answer)
     follow = {}
     resolved = {}
     for group, result in first.items():
         if answer:
             result['ok'] = result['decision'] == 'clarify' and set(result.get('choices', [])) == set(choices.split())
             result['recovered'] = False
+            if group == 'E':
+                if reply := result.pop('follow', None):
+                    follow[group] = reply
+                    result['recovered'] = result['ok'] and reply.get('actions') == expected.split()
+                continue
             if not result['ok']:
                 continue
             # Use each planner's actual replacement span; B only emits free text.
@@ -74,7 +114,7 @@ def evaluate(row, model):
             raw = p.compact(text)
             updated = raw[:span[0]] + p.compact(p.NAMES[answer]) + raw[span[1]:]
             if updated not in resolved:
-                resolved[updated] = compare(updated, model)
+                resolved[updated] = paired(updated, model)
             follow[group] = resolved[updated][group]
             result['recovered'] = follow[group].get('actions') == expected.split()
         elif category in OUTSIDE:
@@ -124,6 +164,9 @@ def report(rows):
               '调用错误或超时', sum(row['first'][group]['decision']=='error' for row in rows),
               '中位数/P95 (ms)', statistics.median(times), sorted(times)[math.ceil(.95*len(times))-1])
     if 'C' in rows[0]['first']:
+        system = [r['first']['E'] for r in rows]
+        print('E 系统首轮模型调用', ratio([r['model_called'] for r in system]),
+              '规则直接返回', sum(not r['model_called'] for r in system))
         failed = [r for r in explicit if not r['first']['A']['ok']]
         passed = [r for r in explicit if r['first']['A']['ok']]
         print('D 规则失败任务恢复率', ratio([r['first']['D']['ok'] for r in failed]),
