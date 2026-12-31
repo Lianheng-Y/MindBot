@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from mindbot import planner as p, semantic
+from mindbot import llm, planner as p, semantic
 from mindbot.robot import Demo
 from mindbot.tasks import Tasks
 
@@ -24,6 +24,7 @@ def paired(text, model):
     results = {'A':a}
     if model:
         start = time.perf_counter()
+        llm.usage.set(None)
         try:
             b = p.candidate(text, model)
         except (ValueError, KeyError, OSError) as exc:
@@ -31,10 +32,13 @@ def paired(text, model):
         elapsed['B'] = time.perf_counter()-start
         if elapsed['B'] > 15:
             b = {'decision':'error', 'message':'timeout'}
+        b['tokens'] = llm.usage.get()
         results['B'] = b
         results['C'] = p.validate(text, b) if b['decision'] != 'error' else b.copy()
+        results['C']['tokens'] = b['tokens']
         elapsed['C'] = time.perf_counter()-start
         start = time.perf_counter()
+        llm.usage.set(None)
         try:
             d, proposal = semantic.plan(text, model)
         except (ValueError, KeyError, OSError) as exc:
@@ -42,7 +46,11 @@ def paired(text, model):
         elapsed['D'] = time.perf_counter()-start
         if elapsed['D'] > 15:
             d = {'decision':'error', 'message':'timeout'}
-        results['D'] = dict(d, proposal=proposal)
+        results['D'] = dict(d, proposal=proposal, tokens=llm.usage.get())
+        # Offline routing ablation, not an extra model call or a robot execution path.
+        fallback = a['decision'] == 'reject' and not p.check_boundary(text)
+        results['F'] = results['D'].copy() if fallback else a.copy()
+        elapsed['F'] = elapsed['A'] + (elapsed['D'] if fallback else 0)
     for group, result in results.items():
         if group == 'B' and result['decision'] == 'clarify':
             # The model schema permits only a message, so score only explicitly named options.
@@ -69,10 +77,10 @@ def system_round(service, text, previous=None):
         service.planning_worker.join()
         task = service.get(task['id'])
     decision = {'pending': 'plan', 'clarifying': 'clarify', 'rejected': 'reject', 'failed': 'error'}[task['status']]
-    result = dict(decision=decision, message=task['message'], model_called=called,
+    result = dict(decision=decision, message=task['message'], model_called=called, tokens=task.get('tokens'),
                   ms=round((time.perf_counter()-start)*1000, 3))
     if decision == 'plan':
-        result.update(steps=task['plan'], actions=[s['target'] for s in task['steps']])
+        result.update(kind=task['kind'], steps=task['plan'], actions=[s['target'] for s in task['steps']])
     elif decision == 'clarify':
         result.update(choices=task['choices'], span=task['span'])
     return result, task
@@ -121,6 +129,8 @@ def evaluate(row, model):
             result['ok'] = result['decision'] == 'reject'
         else:
             result['ok'] = result.get('actions') == expected.split()
+            if category in ('搜索', '巡检'):
+                result['ok'] &= result.get('kind') == ('search' if category == '搜索' else 'patrol')
     return dict(sample=row, first=first, follow=follow)
 
 
@@ -182,17 +192,22 @@ def report(rows):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('dataset', choices=['dev','test','semantic','independent'])
+    parser.add_argument('dataset', choices=['dev','test','semantic','independent','complex','conditional','safety'])
     parser.add_argument('--model', default=p.MODEL)
     args = parser.parse_args()
+    if args.dataset in ('complex', 'conditional', 'safety') and p.SCENE != 'office':
+        parser.error('此数据集需要 MINDBOT_SCENE=office')
+    provider = llm.provider(args.model)
+    if provider == 'rules':
+        args.model = ''
     path = Path('experiments') / (args.dataset+'.tsv')
     if not path.exists():
         parser.error(f'请先准备并复核数据集 {path}')
     with path.open() as f:
         rows = [evaluate(r, args.model) for r in csv.DictReader(f, delimiter='\t')]
-    output = Path('.local') / (args.dataset+'-results.json')
+    output = Path('.local') / f'{args.dataset}-{provider}-{time.time_ns()}-results.json'
     output.parent.mkdir(exist_ok=True)
-    output.write_text(json.dumps(dict(model=args.model, prompt=p.PROMPT_VERSION, semantic_prompt=semantic.PROMPT_VERSION, map_id=p.LAB['map_id'],
-        temperature=0, platform=platform.platform(), rows=rows), ensure_ascii=False, indent=2))
+    output.write_text(json.dumps(dict(dataset=args.dataset, provider=provider, model=args.model, prompt=p.PROMPT_VERSION, semantic_prompt=semantic.PROMPT_VERSION, map_id=p.LAB['map_id'],
+        temperature=0 if provider == 'ollama' else None, platform=platform.platform(), rows=rows), ensure_ascii=False, indent=2))
     report(rows)
     print(output)

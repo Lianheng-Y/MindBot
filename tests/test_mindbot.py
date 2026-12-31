@@ -274,3 +274,104 @@ def test_fresh_frames_after_stop_and_retry():
 
     assert sample(iter([4, 5, 6, 6, 7])) == [6, 7]
     assert sample(iter([7, 8, 9, 10, 11, 12])) == [8, 9, 10, 11, 12]
+
+
+@pytest.mark.parametrize('text,kind,targets,views', [
+    ('在办公区寻找杯子，最后返回基地', 'search', ['desk_a','cup','home'], ['检测到']),
+    ('依次在A工位、B工位、会议桌找瓶子', 'search', ['desk_a','bottle','desk_b','bottle'], ['未检测到','检测到']),
+    ('先去会议桌找杯子，如果没找到就去B工位找', 'search', ['meeting','cup','desk_b','cup'], ['未检测到']*2),
+    ('检查A工位和B工位有没有水杯', 'patrol', ['desk_a','cup','desk_b','cup'], ['检测到','未检测到']),
+])
+def test_mission_branches(tasks, text, kind, targets, views):
+    task = tasks.create(text)
+    assert task['kind'] == kind and task['status'] == 'pending'
+    tasks.confirm(1, 1)
+    task = finish(tasks)
+    assert task['status'] == 'succeeded' and f'已查看 {len(views)} 处' in task['message']
+    assert [s['target'] for s in task['steps'] if s['status'] == 'succeeded'] == targets
+    assert [s['verdict'] for s in task['steps'] if 'verdict' in s] == views
+    for step in task['steps']:
+        if step['status'] == 'skipped':
+            assert 'goal_id' not in step and step['reason'] == '已找到目标'
+
+
+@pytest.mark.parametrize('text', [
+    '巡检办公区的杯子，然后拿到门口', '从待命点出发去门口', '依次在门口、A工位找杯子',
+    '依次在A工位、工位A找杯子', '在办公区找杯子，先从B工位开始', '巡检工位的瓶子',
+    '先去A工位找杯子，如果没找到就去B工位找瓶子', '去那里再去厨房',
+])
+def test_invalid_mission_never_dispatches(tasks, text):
+    assert tasks.create(text)['status'] == 'rejected'
+    assert not tasks.get(1)['steps']
+
+
+def test_inconclusive_search_does_not_continue(tasks):
+    tasks.robot.sample = lambda *args: [True, False, False, False, False]
+    tasks.create('在办公区寻找杯子，最后回基地')
+    tasks.confirm(1, 1)
+    task = finish(tasks)
+    assert task['status'] == 'failed' and '无法判断' in task['message']
+    assert all(s['status'] == 'skipped' for s in task['steps'][2:])
+    assert tasks.db.execute("SELECT count(*) FROM events WHERE type='vision'").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize('timeout', [True, False])
+def test_stop_during_search(tasks, monkeypatch, timeout):
+    started = Event()
+    def wait(cancel, on_timeout):
+        started.set()
+        assert cancel.wait(1)
+    tasks.robot.start = lambda *args: wait
+    if timeout:
+        monkeypatch.setattr('mindbot.tasks.TASK_LIMIT', .05)
+    tasks.create('在办公区寻找杯子，最后回待命点')
+    tasks.confirm(1, 1)
+    assert started.wait(1)
+    if not timeout:
+        tasks.cancel(1)
+    task = finish(tasks)
+    assert task['status'] == ('failed' if timeout else 'cancelled')
+    assert all(s['status'] == 'skipped' for s in task['steps'][1:])
+
+
+def test_context_uses_last_executed_destination_only(tasks):
+    tasks.create('在办公区寻找水杯')
+    tasks.confirm(1, 1)
+    finish(tasks)
+    assert tasks.create('再去那里')['status'] == 'clarifying'
+    tasks.cancel(2)
+    assert tasks.create('再去那里', 1)['steps'][0]['target'] == 'desk_a'
+    assert tasks.revise(3, 1, '去会议桌那边')['steps'][0]['target'] == 'meeting'
+    tasks.confirm(3, 2)
+    finish(tasks)
+    assert tasks.create('去刚才那个地方', 1)['status'] == 'clarifying'
+
+
+def test_revision_history_and_evidence(monkeypatch):
+    monkeypatch.setenv('MINDBOT_DB', ':memory:')
+    monkeypatch.setenv('MINDBOT_PROVIDER', 'rules')
+    monkeypatch.delenv('MINDBOT_NAV', raising=False)
+    with TestClient(web.app) as client:
+        tasks = web.app.state.tasks
+        tasks.robot.tick = 0
+        tasks.robot.snapshot = b'photo'
+        tasks.robot.confidence = .83
+        assert 'objects' not in client.get('/lab').json()['map']
+        assert client.get('/camera.jpg').status_code == 404
+        client.post('/tasks', json={'text':'巡检办公区的瓶子'})
+        edit = {'text':'去A工位看水杯', 'revision':1}
+        task = client.post('/tasks/1/revise', json=edit).json()
+        assert task['revision'] == 2 and task['status'] == 'pending' and task['kind'] == 'sequence'
+        assert tasks.db.execute('SELECT count(*) FROM steps').fetchone()[0] == 2
+        assert client.post('/tasks/1/revise', json=edit).status_code == 409
+        assert client.post('/tasks/1/confirm', json={'revision':1}).status_code == 409
+        assert not hasattr(tasks, 'worker')
+        client.post('/tasks/1/confirm', json={'revision':2})
+        assert finish(tasks)['status'] == 'succeeded'
+        assert client.get('/tasks').json()[0]['text'] == edit['text']
+        events = client.get('/tasks/1/events').json()['events']
+        assert next(e['detail'] for e in events if e['type']=='revise')['before'] == '巡检办公区的瓶子'
+        assert next(e['detail'] for e in events if e['type']=='vision')['confidence'] == .83
+        image = client.get('/tasks/1/evidence/2/1')
+        assert image.content == b'photo' and image.headers['cache-control'] == 'no-store'
+        assert client.get('/tasks/1/evidence/2/2').status_code == 404

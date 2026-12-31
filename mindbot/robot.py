@@ -22,7 +22,7 @@ def route(position, target):
         for nx, ny in [(x+1, y), (x-1, y), (x, y+1), (x, y-1)]:
             if (nx, ny) in parent or abs(nx) > LAB['width']*5-3 or abs(ny) > LAB['height']*5-3:
                 continue
-            if any(abs(nx-10*cx) < 5*w+3 and abs(ny-10*cy) < 5*h+3 for cx, cy, w, h in LAB['blocks']):
+            if any(abs(nx-10*cx) < 5*w+3 and abs(ny-10*cy) < 5*h+3 for _, cx, cy, w, h in LAB['furniture']):
                 continue
             parent[nx, ny] = point
             queue.append((nx, ny))
@@ -70,7 +70,7 @@ class Demo:
         for _ in range(5):
             if cancel.wait(self.tick * 3):
                 return []
-        hit = {'desk_a': 'cup', 'desk_b': 'bottle'}.get(place) == item
+        hit = LAB['objects'].get(place) == item
         return [hit] * 5
 
 

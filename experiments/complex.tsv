@@ -1,0 +1,8 @@
+类别	指令	期望动作	候选	答案
+巡检	巡检办公区所有工位的瓶子，最后回待命点	desk_a bottle desk_b bottle desk_c bottle desk_d bottle home
+巡检	检查办公区所有工位有没有水杯	desk_a cup desk_b cup desk_c cup desk_d cup
+巡检	巡检货架、操作台和前台的杯子	shelf cup pantry cup reception cup
+多点	先去会议室，再到茶水间，然后回基地	meeting pantry home
+查看	去C工位看水瓶，然后到D工位看水杯，再回待命点	desk_c bottle desk_d cup home
+歧义	去工位看杯子	desk_c cup	desk_a desk_b desk_c desk_d	desk_c
+歧义	去前台看看	reception bottle	cup bottle	bottle

@@ -8,6 +8,8 @@ import numpy as np
 import rclpy
 from action_msgs.msg import GoalStatus
 from cv_bridge import CvBridge
+from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
@@ -41,6 +43,10 @@ class Nav2:
         self.tf = Buffer(node=self.node)
         self.listener = TransformListener(self.tf, self.node)
         self.client = ActionClient(self.node, NavigateToPose, 'navigate_to_pose')
+        self.lifecycle = self.node.create_client(GetState, 'bt_navigator/get_state')
+        self.active_at = 0
+        self.state_request = None
+        self.node.create_timer(.5, self.check_navigator)
         self.node.create_subscription(Odometry, 'odom', self.odom, qos_profile_sensor_data)
         self.node.create_subscription(Image, 'camera/image_raw', lambda msg: setattr(self, 'frame', msg),
                                       qos_profile_sensor_data)
@@ -51,6 +57,19 @@ class Nav2:
         rclpy.shutdown()
         self.thread.join()
         self.node.destroy_node()
+
+    def check_navigator(self):
+        # The action server is discoverable before the navigator accepts goals.
+        if self.state_request and not self.state_request.done():
+            self.state_request.cancel()
+        if self.lifecycle.service_is_ready():
+            self.state_request = self.lifecycle.call_async(GetState.Request())
+            self.state_request.add_done_callback(self.navigator_state)
+
+    def navigator_state(self, future):
+        if not future.cancelled() and not future.exception():
+            active = future.result().current_state.id == State.PRIMARY_STATE_ACTIVE
+            self.active_at = time.monotonic() if active else 0
 
     def odom(self, msg):
         v = msg.twist.twist
@@ -71,7 +90,7 @@ class Nav2:
         p, q = pose.transform.translation, pose.transform.rotation
         self.pose = p.x, p.y, 2*math.atan2(q.z, q.w)
         now = self.node.get_clock().now().nanoseconds / 1e9
-        return (time.monotonic()-self.odom_time < 1 and abs(now-stamp(pose)) < 1.5
+        return (time.monotonic()-self.active_at < 3 and time.monotonic()-self.odom_time < 1 and abs(now-stamp(pose)) < 1.5
                 and abs(now-self.odom_stamp) < 1 and self.client.server_is_ready())
 
     def start(self, place, goal_id):
@@ -128,7 +147,14 @@ class Nav2:
             raise StopUnknown
         return wait
 
+    def camera(self):
+        msg = self.frame
+        if msg is None or abs(self.node.get_clock().now().nanoseconds / 1e9 - stamp(msg)) > 1:
+            return None
+        return cv2.imencode('.jpg', self.bridge.imgmsg_to_cv2(msg, 'bgr8'))[1].tobytes()
+
     def sample(self, place, item, after, cancel):
+        self.snapshot = self.confidence = None
         deadline = time.monotonic() + 5
         frames = []
         after = max(after, self.odom_stamp, *self.frame_times)
@@ -143,16 +169,36 @@ class Nav2:
             after = stamp(msg) + .18
             image = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
             h, w = image.shape[:2]
-            frames.append(self.detect(image[h//8:7*h//8, w//8:7*w//8], item))
+            frames.append(self.detect(image[h//8:7*h//8, w//8:7*w//8].copy(), item))
         return frames
 
     def detect(self, image, item):
         if cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).std() < 6:
             return None
-        # YOLOX, COCO zero-based indices. Only presence is needed, not box coordinates.
+        # YOLOX, COCO zero-based indices. Retain one representative crop per attempt.
         square = cv2.copyMakeBorder(image, 0, image.shape[1]-image.shape[0], 0, 0,
                                    cv2.BORDER_CONSTANT, value=(114, 114, 114))
         self.net.setInput(cv2.dnn.blobFromImage(square, size=(640, 640), swapRB=True))
         output = self.net.forward()[0]
         idx = {'bottle': 39, 'cup': 41}[item]
-        return bool(np.any((output[:, 4] * output[:, 5+idx] >= .5) & (output[:, 5:].argmax(axis=1) == idx)))
+        scores = np.where(output[:, 5:].argmax(axis=1) == idx, output[:, 4] * output[:, 5+idx], 0)
+        best = int(scores.argmax())
+        score = float(scores[best])
+        if self.confidence is None or score > self.confidence:
+            self.confidence = score
+            if score >= .5:
+                # Decode the single highest-scoring YOLOX anchor on the padded 640px image.
+                x, y, w, h = output[best, :4]
+                for stride in (8, 16, 32):
+                    n = 640 // stride
+                    if best < n*n:
+                        break
+                    best -= n*n
+                scale = image.shape[1] / n
+                x, y = (x + best % n)*scale, (y + best // n)*scale
+                w, h = math.exp(w)*scale/2, math.exp(h)*scale/2
+                cv2.rectangle(image, (int(x-w), int(y-h)), (int(x+w), int(y+h)), (80, 230, 80), 2)
+                cv2.putText(image, f'{item} {score:.0%}', (8, 26), cv2.FONT_HERSHEY_SIMPLEX,
+                            .7, (80, 230, 80), 2)
+            self.snapshot = cv2.imencode('.jpg', image)[1].tobytes()
+        return score >= .5

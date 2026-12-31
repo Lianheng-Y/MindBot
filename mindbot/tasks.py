@@ -1,5 +1,4 @@
 import json
-import logging
 import re
 import sqlite3
 import threading
@@ -8,10 +7,11 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from . import planner
+from . import llm, planner
 from .planner import LAB, MAP_FILE, NAMES, compact
 from .robot import Demo, NavigationFailed, verdict
 
+TASK_LIMIT = 600
 TERMINAL = {'succeeded', 'failed', 'rejected', 'cancelled'}
 QUERY = re.compile(r'(现在|当前)?(任务)?(执行到哪一步了?|进度|状态|怎么样了|完成了吗)[？?。]?')
 
@@ -29,7 +29,9 @@ def map_current():
 
 class Tasks:
     def __init__(self, path, robot, model=''):
-        self.robot, self.model = robot, model
+        self.provider = llm.provider(model)
+        self.robot, self.model = robot, model if self.provider != 'rules' else ''
+        self.last_success = None
         self.closed = False
         self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
@@ -39,6 +41,8 @@ class Tasks:
                 status, created_at, plan_json, detail);
             CREATE TABLE IF NOT EXISTS steps(task_id, seq, op, target, goal_id, started_at,
                 ended_at, status, result, PRIMARY KEY(task_id,seq));
+            CREATE TABLE IF NOT EXISTS evidence(task_id, seq, attempt, jpeg BLOB,
+                PRIMARY KEY(task_id,seq,attempt));
             CREATE TABLE IF NOT EXISTS events(task_id, seq, time, type, detail);
         ''')
         row = self.db.execute('SELECT id FROM tasks ORDER BY id DESC LIMIT 1').fetchone()
@@ -50,6 +54,8 @@ class Tasks:
                     self.save(task, 'locked', '服务重启，无法核实上次导航是否停止，请现场核查。')
                 else:
                     self.save(task, 'failed', '服务重启，旧计划失效。')
+            if task['map_id'] != LAB['map_id'] and task['status'] in TERMINAL:
+                self.current = None
 
     def get(self, task_id):
         with self.lock:
@@ -64,15 +70,18 @@ class Tasks:
 
     def save(self, task, status, message):
         task.update(status=status, message=message)
+        if status == 'succeeded':
+            self.last_success = task['id']
         if status in TERMINAL:
+            task['ended_at'] = time.time()
             for step in task['steps']:
                 if step['status'] == 'pending':
                     step['status'] = 'skipped'
                 elif step['status'] == 'running':
                     step.update(status=status, ended_at=time.time(), result=message)
         with self.db:
-            self.db.execute('UPDATE tasks SET revision=?,status=?,plan_json=?,detail=? WHERE id=?',
-                            (task['revision'], status, encode(task['plan']), encode(task), task['id']))
+            self.db.execute('UPDATE tasks SET text=?,revision=?,status=?,plan_json=?,detail=? WHERE id=?',
+                            (task['text'], task['revision'], status, encode(task['plan']), encode(task), task['id']))
             for step in task['steps']:
                 self.db.execute('INSERT OR REPLACE INTO steps VALUES(?,?,?,?,?,?,?,?,?)',
                     (task['id'], step['seq'], step['op'], step['target'], step.get('goal_id'),
@@ -80,7 +89,7 @@ class Tasks:
             self.event(task, status, {'message': message, 'revision': task['revision']})
         return task
 
-    def create(self, text):
+    def create(self, text, previous_id=None):
         with self.lock:
             if QUERY.fullmatch(compact(text)):
                 return self.get(self.current)
@@ -91,14 +100,24 @@ class Tasks:
                                            (text, LAB['map_id'], now)).lastrowid
             task = dict(id=self.current, text=text, resolved=compact(text), revision=1, created_at=now,
                         plan=[], steps=[], map_id=LAB['map_id'], nav=self.robot.name, vision=self.robot.vision,
-                        model=self.model or '规则', prompt=planner.PROMPT_VERSION)
+                        provider=self.provider, model=self.model or '规则', prompt=planner.PROMPT_VERSION,
+                        previous_id=previous_id, answers=0)
             return self.plan(task)
 
     def plan(self, task):
         self.save(task, 'planning', '正在解析指令…')
         text = task['resolved']
         result = planner.rules(text)
-        if self.model and result['decision'] == 'plan':
+        ref = planner.reference(text)
+        if (ref and result['decision'] == 'clarify' and not planner.targets(text[:ref.start()])
+                and self.last_success and task['previous_id'] == self.last_success):
+            previous = self.get(self.last_success)
+            place = next(s['target'] for s in reversed(previous['steps'])
+                         if s['op'] == 'go' and s['status'] == 'succeeded')
+            task['resolved'] = text = text[:ref.start()] + compact(NAMES[place]) + text[ref.end():]
+            self.event(task, 'context', dict(previous_id=self.last_success, place=place))
+            result = planner.rules(text)
+        if self.model and result['decision'] == 'plan' and 'kind' not in result:
             self.planning_worker = threading.Thread(target=self.infer, args=(task['id'], text), daemon=True)
             self.planning_worker.start()
             return task
@@ -110,7 +129,6 @@ class Tasks:
             proposal = planner.candidate(text, self.model)
             result = planner.validate(text, proposal)
         except Exception:
-            logging.exception('Planning failed')
             result = None
         with self.lock:
             if self.closed:
@@ -121,20 +139,22 @@ class Tasks:
                     self.event(task, 'late_plan', '已丢弃过期的规划结果')
                 return
             elapsed = time.monotonic() - started
+            task.update(model_ms=round(elapsed*1000), tokens=llm.usage.get())
             if elapsed > 15 or not result:
-                self.save(task, 'failed', '模型超时或输出无效，请检查 Ollama 和模型配置。')
+                self.save(task, 'failed', '模型超时或输出无效，请检查模型服务和配置。')
                 return
-            self.event(task, 'candidate', {'proposal': proposal, 'seconds': elapsed})
+            self.event(task, 'candidate', {'proposal': proposal, 'seconds': elapsed, 'tokens': task['tokens']})
             self.review(task, result)
 
     def review(self, task, result):
         if result['decision'] == 'reject':
             return self.save(task, 'rejected', result['message'])
         if result['decision'] == 'clarify':
-            if task['revision'] > 2:
+            if task['answers'] >= 2:
                 return self.save(task, 'rejected', '两次追问后仍存在歧义，请重新描述任务。')
             task.update(choices=result['choices'], span=result['span'])
             return self.save(task, 'clarifying', result['message'])
+        task.update(kind=result.get('kind', 'sequence'), return_home=result.get('return_home', False))
         task['plan'] = result['steps']
         task['steps'] = [dict(seq=i, op=s['op'], target=s.get('place') or s.get('item'), status='pending')
                          for i, s in enumerate(task['plan'], 1)]
@@ -156,7 +176,18 @@ class Tasks:
             text = task['resolved']
             task['resolved'] = text[:start] + compact(NAMES[choice]) + text[end:]
             task['revision'] += 1
+            task['answers'] += 1
             self.event(task, 'answer', choice)
+            return self.plan(task)
+
+    def revise(self, task_id, revision, text):
+        with self.lock:
+            task = self.check(task_id, revision, 'pending')
+            self.event(task, 'revise', dict(before=task['text'], after=text))
+            self.db.execute('DELETE FROM steps WHERE task_id=?', (task_id,))
+            for key in ('kind', 'return_home', 'model_ms', 'tokens'):
+                task.pop(key, None)
+            task.update(text=text, resolved=compact(text), revision=revision+1, answers=0, plan=[], steps=[])
             return self.plan(task)
 
     def confirm(self, task_id, revision):
@@ -167,6 +198,7 @@ class Tasks:
             if not self.robot.ready:
                 raise HTTPException(409, '定位或导航服务尚未就绪。')
             self.cancelled = threading.Event()
+            task['started_at'] = time.time()
             self.save(task, 'running', '已确认，准备执行。')
             self.worker = threading.Thread(target=self.execute, args=(task_id,), daemon=True)
             self.worker.start()
@@ -192,21 +224,35 @@ class Tasks:
                 result = verdict(frames)
                 hits = frames.count(True)
                 with self.db:
-                    self.event(task, 'vision', dict(place=place, item=item, attempt=attempt, hits=hits,
+                    jpeg = getattr(self.robot, 'snapshot', None)
+                    if jpeg:
+                        self.db.execute('INSERT INTO evidence VALUES(?,?,?,?)',
+                                        (task['id'], task['seq'], attempt, jpeg))
+                    self.event(task, 'vision', dict(snapshot=bool(jpeg), confidence=getattr(self.robot, 'confidence', None),
+                                                   place=place, item=item, attempt=attempt, hits=hits,
                                                    frames=len(frames), result=result, stopped=stopped,
                                                    frame_times=self.robot.frame_times))
                 if result != '无法判断':
+                    task['steps'][task['seq']-1]['verdict'] = result
                     return f'{NAMES[place]} 当前视角{result}{NAMES[item]}（{hits}/5 帧）'
         raise RuntimeError('两次采样仍无法判断，请检查相机或遮挡。')
 
     def execute(self, task_id):
+        timer = threading.Timer(TASK_LIMIT, self.cancel, args=(task_id, True))
+        timer.start()
+        try:
+            self.run_steps(task_id)
+        finally:
+            timer.cancel()
+
+    def run_steps(self, task_id):
         while True:
             with self.lock:
                 task = self.get(task_id)
                 if self.cancelled.is_set():
                     self.finish_cancel(task)
                     return
-                seq = task.get('seq', 0) + 1
+                seq = next(s['seq'] for s in task['steps'] if s['status'] == 'pending')
                 step = task['steps'][seq-1]
                 task['seq'] = seq
                 go, target = step['op'] == 'go', step['target']
@@ -248,13 +294,25 @@ class Tasks:
                     self.finish_cancel(self.get(task_id))
                     return
                 step.update(status='succeeded', ended_at=time.time(), result=message)
-                if seq == len(task['steps']):
-                    self.save(task, 'succeeded', '，'.join(s['result'] for s in task['steps']) + '。')
+                if task['kind'] == 'search' and step.get('verdict') == '检测到':
+                    for later in task['steps'][seq:]:
+                        if later['target'] != 'home':
+                            later.update(status='skipped', reason='已找到目标')
+                if not any(s['status'] == 'pending' for s in task['steps']):
+                    done = [s for s in task['steps'] if s['status'] == 'succeeded']
+                    views = [s['result'] for s in done if s['op'] == 'inspect']
+                    if task['kind'] == 'sequence':
+                        report = '，'.join(s['result'] for s in done)
+                    else:
+                        report = f'已查看 {len(views)} 处：' + '；'.join(views)
+                        if task['return_home']:
+                            report += '；已返回待命点'
+                    self.save(task, 'succeeded', report + '。')
                     return
                 self.save(task, 'running', message)
 
     def finish_cancel(self, task):
         if task['timeout']:
-            self.save(task, 'failed', '导航超时，已停止。')
+            self.save(task, 'failed', '任务或导航超时，已停止。')
         else:
             self.save(task, 'cancelled', '任务已取消，机器人已停止。')

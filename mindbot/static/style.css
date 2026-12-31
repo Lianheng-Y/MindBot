@@ -95,7 +95,8 @@ li.running span{background:var(--blue);color:white}
 li.succeeded{color:var(--green)}
 li.succeeded span{background:#d7f7ee;color:var(--green)}
 li small{margin-left:auto;white-space:nowrap}
-#actions{margin-top:auto;padding-top:12px;flex-wrap:nowrap}
+#actions{margin-top:auto;padding-top:12px;flex-wrap:wrap;gap:7px}
+#actions:has(#confirm[hidden]){position:sticky;bottom:0;background:white;padding-bottom:8px}
 #cancel{flex:1;white-space:nowrap;color:#bd3d4b;border-color:#efbac0}
 #cancel:enabled:hover{background:#fff0f1}
 #cancel span{font-size:13px}
@@ -163,3 +164,46 @@ footer{grid-column:1/-1;text-align:center;word-spacing:5px}
   footer{word-spacing:0}
 }
 @media(max-width:375px){h1,.examples svg{display:none}.row{gap:6px}.map .row{padding:10px 12px}}
+nav.wrap{display:flex;gap:4px;flex-wrap:wrap;margin-top:12px}
+nav button{padding:7px 16px;border-color:transparent;background:transparent;font-size:14px}
+[aria-current],#back,#policy{background:#e1edff;color:#1c58cc}
+#back{margin-left:auto}
+nav+main.wrap{margin-top:12px}
+.large #stations text{font-size:32px;stroke-width:7}
+.large #furniture text{font-size:22px}
+#policy:not(:empty){margin-top:10px;padding:6px 12px;border-radius:8px;font-size:13px}
+li.skipped{color:var(--muted)}
+#discard{width:100%;margin-top:10px}
+.panel{padding:clamp(16px,2vw,27px);overflow-wrap:anywhere}
+.panel p,.panel article,.panel summary{font-size:14px;color:#50627b}
+.panel h3{font-size:16px;margin:22px 0 10px}
+.wide{grid-column:1/-1}
+.columns,.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);margin-top:18px}
+.columns h3{margin-top:0}
+.cards button,#records button{display:block;text-align:left;width:100%;font-size:14px;line-height:1.7;padding:14px}
+.cards b,.panel small,.panel strong{display:block}
+.cards b{color:#2059c6;font-size:16px;margin-bottom:4px}
+#places{display:flex;flex-wrap:wrap;gap:7px}
+#places span{background:#f0f5ff;border-radius:7px;font-size:13px;padding:6px 9px;color:#395988}
+.camera{display:grid;place-items:center;aspect-ratio:4/3;background:#162439;color:#d2dff2;border-radius:12px;overflow:hidden}
+.panel img{display:block;width:100%}
+.panel article{padding:10px 14px;border-left:3px solid #c8dafa;background:#f6f9fe;border-radius:0 8px 8px 0;margin-top:9px}
+.panel strong{font-size:16px;color:#253c5a;margin:4px 0}
+article img{margin-top:9px;max-width:480px;border-radius:8px}
+#records,#timeline,#samples{overflow:auto;max-height:64vh}
+#records button{margin-bottom:8px}
+#records [aria-current]{border-color:#8eb4ff}
+details{border-block-start:1px solid var(--line);padding-block:15px}
+.panel summary{cursor:pointer;color:#2059c6;font-weight:600}
+details>div{overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;text-align:left;margin-top:12px;font-variant-numeric:tabular-nums}
+th,td{padding:10px;border-bottom:1px solid var(--line)}
+th{background:#f0f5ff}
+@media(max-width:860px){.columns{grid-template-columns:minmax(0,1fr)}#records{max-height:28vh}}
+@media(max-width:610px){
+  nav.wrap{gap:2px}nav button{padding:7px 2px;font-size:12px;flex:auto}
+  .cards{grid-template-columns:1fr;gap:8px}
+  .cards button{padding:10px 12px}.cards b{font-size:14px;margin:0}
+  #actions button{font-size:13px;padding:10px 7px}
+  .large #stations text{font-size:38px}
+}

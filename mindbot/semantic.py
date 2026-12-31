@@ -36,6 +36,8 @@ def validate_intent(text, matches, steps):
         rest = pattern.sub(' ', rest)
     if rest.strip():
         return p.reject('存在无法核实的地点或操作，请重新描述整个任务。')
+    if ref := p.reference(text):
+        return p.clarify('指的是哪个地点？', list(p.PLACES), ref.span())
     if not matches and not p.INSPECT.search(text):
         return p.clarify('请选择要前往的地点。', list(p.PLACES))
     if not matches or matches[0].group() in p.OBJECTS:

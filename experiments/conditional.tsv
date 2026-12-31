@@ -1,0 +1,7 @@
+类别	指令	期望动作	候选	答案
+搜索	帮我在办公区找一下水杯，先从A工位开始，如果办公区都没找到，就去会议室看看，找到之后就不用继续搜索了，最后回到待命点，告诉我在哪里看到了杯子	desk_a cup desk_b cup desk_c cup desk_d cup meeting cup home
+搜索	在办公区寻找水杯	desk_a cup desk_b cup desk_c cup desk_d cup
+搜索	依次在A工位、B工位、会议桌搜索瓶子	desk_a bottle desk_b bottle meeting bottle
+搜索	先去A工位找杯子，如果没有找到，就去B工位找，最后回到待命点	desk_a cup desk_b cup home
+搜索	先去茶水间找瓶子，如果没找到就去储物间找水瓶	pantry bottle shelf bottle
+搜索	在办公区寻找瓶子，最后返回基地	desk_a bottle desk_b bottle desk_c bottle desk_d bottle home

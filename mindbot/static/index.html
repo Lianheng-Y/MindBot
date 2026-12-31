@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MindBot · 任务控制台</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
 </head>
@@ -41,6 +42,14 @@
   <span id="connection" class="badge">连接中</span>
   <div class="clock"><svg><use href="#clockIcon"/></svg><time id="time"></time></div>
 </div></header>
+<nav class="wrap" aria-label="功能页面">
+  <button data-page="mapPanel" aria-current="page">控制台</button>
+  <button data-page="templates">任务中心</button>
+  <button data-page="vision">视觉感知</button>
+  <button data-page="history">历史记录</button>
+  <button data-page="experiments">实验评测</button>
+  <button id="back" hidden></button>
+</nav>
 <main class="wrap">
   <aside id="demoNotice" hidden>
     <svg><use href="#info"/></svg><span>轻量模式仅模拟网页任务，不会控制 3D 机器人。</span>
@@ -48,7 +57,7 @@
   </aside>
   <section class="map" id="mapPanel">
     <div class="row">
-      <h2><svg><use href="#mapIcon"/></svg>实验室地图</h2><small id="mapName"></small>
+      <h2><svg><use href="#mapIcon"/></svg><span id="mapTitle">场景地图</span></h2><small id="mapName"></small>
       <button id="expand" title="全屏查看地图" aria-label="全屏查看地图" hidden><svg><use href="#expandIcon"/></svg></button>
     </div>
     <div class="field">
@@ -58,7 +67,7 @@
           <pattern id="hatch" width="10" height="10" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="#d8e1ef"/><path d="M0 0v10" stroke="#c4d0e2" stroke-width="7"/></pattern>
           <linearGradient id="wood" x2="0" y2="1"><stop stop-color="#ffe7bc"/><stop offset="1" stop-color="#edc693"/></linearGradient>
           <linearGradient id="monitor" x2="1" y2="1"><stop stop-color="#8cd8ff"/><stop offset="1" stop-color="#5479ed"/></linearGradient>
-          <path id="walls" d="M160 200H-300V-200H300V200H235" stroke-linejoin="round" fill="none"/>
+          <path id="walls" stroke-linejoin="round" fill="none"/>
           <g id="screen">
             <rect x="-15" y="-6" width="30" height="9" rx="3" fill="#a88f77"/><path d="M0-7V1" stroke="#475677" stroke-width="10"/>
             <rect x="-31" y="-21" width="62" height="20" rx="3" fill="#304268"/><rect x="-28" y="-19" width="56" height="14" rx="1" fill="url(#monitor)"/>
@@ -73,13 +82,11 @@
           </g>
           <g id="papers"><rect x="-14" y="-15" width="24" height="31" rx="2" fill="#7597df"/><rect x="-10" y="-15" width="21" height="28" rx="1" fill="white"/><path d="M-6-8H7M-6-3H7M-6 2H3" stroke="#adbed7" stroke-width="2"/></g>
         </defs>
-        <rect x="-300" y="-200" width="600" height="400" fill="#fff"/>
-        <rect x="-300" y="-200" width="600" height="400" fill="url(#grid)"/>
+        <g id="ground"></g>
         <use href="#walls" stroke="#9cacc1" stroke-width="12" y="6"/>
         <use href="#walls" stroke="#617795" stroke-width="12"/>
         <use href="#walls" stroke="#d0dceb" stroke-width="8" y="-1"/>
-        <path d="M160 200v-66" stroke="#859bbb" stroke-width="5"/>
-        <path d="M160 134Q225 134 235 200" fill="none" stroke="#93aac8" stroke-width="2" stroke-dasharray="5 4"/>
+        <g id="doorArc"></g>
         <g id="furniture"></g>
         <polyline id="trail" stroke="#558aff" stroke-linecap="round" stroke-width="3.5" fill="none" stroke-dasharray="5 7"/>
         <g id="stations"></g>
@@ -88,7 +95,7 @@
           <path id="heading" d="M44 0 31 8 34 0 31-8Z" stroke="#2967f5" stroke-linejoin="round" stroke-width="2" fill="#2967f5"/>
           <use href="#head" transform="translate(0 3) scale(.62)"/>
         </g>
-        <path d="M-300 223v6h100v-6" fill="none" stroke="#788ea9" stroke-width="2"/><text x="-190" y="234" font-size="14" fill="#576d8b">1 m</text>
+        <g id="ruler"></g>
       </svg>
       <div class="legend"><span>机器人</span><span>停靠点</span><span>当前目标</span><span>固定障碍物</span></div>
     </div>
@@ -98,7 +105,36 @@
       <div><svg><use href="#route"/></svg><small>剩余距离</small><b id="distance">—</b></div>
     </div>
   </section>
-  <div class="controls">
+  <section id="templates" class="panel" hidden>
+    <h2><svg><use href="#route"/></svg>选择任务模板</h2>
+    <p>选择模板后可编辑指令。核对所有观察点及返回要求，再确认执行。</p>
+    <div class="cards">
+      <button data-text="巡检办公区所有工位的瓶子，最后回待命点。"><b>区域巡检</b>检查每个工位，汇总各点结果后返回。</button>
+      <button data-text="在办公区寻找瓶子，最后回到待命点。"><b>区域搜索</b>按工位顺序搜索，首次找到即返回。</button>
+      <button data-text="先去A工位找瓶子，如果没有找到，就去B工位找。"><b>条件搜索</b>只有首站未检出才去下一站。</button>
+      <button data-text="依次在会议桌、B工位、A工位搜索水杯。"><b>自选路线</b>指定观察点及搜索顺序，找到后停留。</button>
+      <button class="office" data-text="帮我在办公区找一下水杯，先从A工位开始，如果办公区都没找到，就去会议室看看，找到之后就不用继续搜索了，最后回到待命点，告诉我在哪里看到了杯子。"><b>跨区查找</b>先查四个工位，必要时补查会议室。</button>
+      <button class="office" data-text="巡检前台、茶水间和储物间的水杯，最后回待命点。"><b>多房间巡检</b>前台、操作台、货架逐点查看。</button>
+    </div>
+    <h3>本场景可用地点</h3><div id="places"></div>
+    <p>最多 5 个不同观察点。采样无法判断会重试一次，仍不明确则终止，不继续前往下一站。</p>
+  </section>
+  <section id="vision" class="panel wide" hidden>
+    <h2><svg><use href="#scan"/></svg>视觉感知</h2>
+    <div class="columns"><div><div class="camera"><span id="noFrame"></span><img id="live" alt="仿真相机实时画面" hidden></div>
+    <p>检测只在到达并停稳后进行。5 帧中至少 3 帧命中为检测到，0 帧命中为当前视角未检测到。截图仅代表单帧。</p></div>
+    <div><h3 id="visionTitle">本次采样</h3><div id="samples"></div></div></div>
+  </section>
+  <section id="history" class="panel wide" hidden>
+    <div class="row"><h2><svg><use href="#clockIcon"/></svg>最近 50 条任务</h2><button id="reload">刷新</button></div>
+    <div class="columns"><div id="records"></div><div id="timeline"></div></div>
+  </section>
+  <section id="experiments" class="panel wide" hidden>
+    <h2><svg><use href="#planIcon"/></svg>离线规划评测</h2>
+    <p>只读本地报告，不调用模型。首轮耗时不含导航。配对组和混合组复用候选，Token 不应跨组累加。</p>
+    <div id="reports"></div>
+  </section>
+  <div class="controls" id="controls">
     <section>
       <div class="row"><h2><svg><use href="#chat"/></svg>任务指令</h2></div>
       <form>
@@ -108,7 +144,8 @@
           <button type="button" data-text="去 B 工位看看有没有瓶子。"><svg><use href="#scan"/></svg>查看物品</button>
           <button type="button" data-text="先去工位看看有没有水杯，再到门口，最后回待命点。"><svg><use href="#route"/></svg>多步任务</button>
         </div>
-        <button id="submit" class="primary"><svg><use href="#send"/></svg>生成计划</button>
+        <button id="submit" class="primary"><svg><use href="#send"/></svg><span id="sendLabel">生成计划</span></button>
+        <button type="button" id="discard" hidden>放弃修改</button>
       </form>
     </section>
     <section class="plan">
@@ -126,9 +163,9 @@
         </svg>
         <b>等待任务指令</b><small>生成计划后，请先核对步骤再确认执行。</small>
       </div>
-      <small id="revision"></small><div id="message" aria-live="polite"></div>
+      <small id="revision"></small><div id="policy"></div><div id="message" aria-live="polite"></div>
       <div id="choices"></div><ol id="steps"></ol>
-      <div id="actions"><button id="confirm" class="primary" hidden>确认执行</button><button id="cancel" disabled><span>■</span> 取消任务</button></div>
+      <div id="actions" hidden><button id="edit" hidden>修改</button><button id="confirm" class="primary" hidden>确认执行</button><button id="cancel" disabled><span>■</span> 取消任务</button></div>
     </section>
     <div id="error" role="alert"></div>
   </div>
